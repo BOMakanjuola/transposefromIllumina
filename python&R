@@ -116,5 +116,367 @@ colnames(gen_file2) <- snp_file2$SNP_NAME
 gen_file2 <- cbind(id_file2, gen_file2)
 gen_file2[,1] <- NULL
 
+
+
+
+if(!requireNamespace("data.table", quietly = TRUE)) {
+  install.packages("data.table")
+}
+install.packages("readxl")
+library(readxl)
+library(data.table)
+
+dat <- read_excel("../dairyCalve/20231219 - University of Guelph - ID Translation.xlsx", sheet = "Sheet1")
+dat1 <- read_excel("../dairyCalve/20231123 - University of Guelph-Development of Beef Sire Selection Index_FinalReport-ID Translations (2).xlsx", sheet = "Sheet1")
+dat2 <- read_excel("../dairyCalve/20231128 - University of Guelph-Development of Beef Sire Selection Index_FinalReport-ID Translations.xlsx", sheet = "Sheet1")
+
+# Read the file into a vector of lines
+lines <- readLines("../dairyCalve/University_of_Guelph-Baes_BOVG100V1_20240326_FinalReport.txt")
+
+# Find the index of the first line starting with "SNP"
+header_index <- which(grepl("^SNP", lines))[1]
+
+# Print the number of lines in the header
+cat("Number of lines in the header =", header_index, "\n")
+
+# Read genotype file
+#geno <- read.table("final_report1.txt", skip = header_index, header = FALSE)
+geno <- fread("../dairyCalve/University_of_Guelph-Baes_BOVG100V1_20240326_FinalReport.txt", skip = header_index, header = FALSE, showProgress = TRUE)
+
+# This colname is likely to change depending on the number of columns present in the data file 
+
+colnames(geno) <- c("SNPID", "ID", "ALLELE1_F", "ALLELE2_F", "ALLELE1_TOP", "ALLELE2_TOP", "ALLELE1_A", "ALLELE2_B", "GCSCORE", "X", "Y")
+BTA-100621-no-rs
+
+
+if(!requireNamespace("data.table", quietly = TRUE)) {
+  install.packages("data.table")
+}
+library(data.table)
+
+fin_r <- data.frame()
+files <- c("f1","f2", "f3", "f4")
+n=0
+for (i in files) {
+  lines <- readLines(paste0("dairyCalve/", i, ".txt"))
+  header_index <- which(grepl("^SNP", lines))[1]
+  cat("Number of lines in the header =", header_index, "\n")
+  geno <- fread(paste0("dairyCalve/", i, ".txt"), skip = header_index, header = FALSE, showProgress = TRUE)
+  geno <- as.data.frame(geno)
+  if(ncol(geno) == 11) {
+    colnames(geno) <- c("SNPID", "ID", "ALLELE1_F", "ALLELE2_F", "ALLELE1_TOP", "ALLELE2_TOP", "ALLELE1_A",  
+                        "ALLELE2_B", "GCSCORE", "X", "Y")
+  } else {
+    break
+  }
+  fin_r <- rbind(fin_r, geno)
+  n=n+1
+  print(n)
+}
+cat("total number of genotypes: ", nrow(fin_r))
+# Filter data based on GCSCORE
+geno2 <- fread("dairyCalve/final_report.txt", header = TRUE, showProgress = TRUE)
+cat("total number of genotypes: ", nrow(geno2))
+
+# Function to process each SNP
+process_SNP <- function(tmp_dat) {
+  alleles <- c(tmp_dat$ALLELE1_F, tmp_dat$ALLELE2_F)
+  alleles <- alleles[alleles != "-"]
+  
+  # Skip SNP if all alleles are missing
+  if (length(alleles) == 0) {
+    return(NULL)
+  }
+  
+  # Calculate allele frequencies
+  allele_table <- table(alleles)
+  allele_freqs <- allele_table / sum(allele_table)
+  
+  # Filter alleles with frequency >= 0.5
+  ref_allele <- names(allele_freqs)[which.max(allele_freqs)]
+  
+  # Assign ref allele to 'ref' column
+  tmp_dat$ref <- ref_allele
+
+  
+  # Append tmp_dat to new list
+  return(tmp_dat)
+  
+}
+
+# Split data by SNP and apply processing function
+new <- lapply(split(geno2, geno2$SNPID), process_SNP)
+
+new <- rbindlist(new, use.names = TRUE, fill = TRUE)
+table(new$ref)
+new <- as.data.frame(new)
+table(new$ALLELE1_F)
+table(new$ALLELE2_F)
+# Add missing allele indicators
+new$Allele1_missing <- ifelse(new$ALLELE1_F == "-", 5, 0)
+new$Allele2_missing <- ifelse(new$ALLELE2_F == "-", 5, 0)
+
+table(new$Allele1_missing)
+table(new$Allele2_missing)
+# Define conditions for genotype coding
+condition_AA <- new$ALLELE1_F == new$ALLELE2_F & new$ALLELE1_F == new$ref
+condition_AB <- new$ALLELE1_F != new$ALLELE2_F
+condition_BB <- new$ALLELE1_F == new$ALLELE2_F & new$ALLELE1_F != new$ref
+condition_missing <- new$Allele1_missing | new$Allele2_missing == 5 
+
+# Assign genotype codes
+new$code <- NA
+new$gen <- NA
+new$code[condition_AA] <- "AA"
+new$code[condition_AB] <- "AB"
+new$code[condition_BB] <- "BB"
+new$code[condition_missing] <- "NA"
+new$gen[condition_AA] <- 0
+new$gen[condition_AB] <- 1
+new$gen[condition_BB] <- 2
+new$gen[condition_missing] <- 5
+table(new$code)
+table(new$gen)
+rm(condition_AA, condition_AB, condition_BB, condition_missing)
+
+fin_gen <- new
+head(fin_gen)
+dim(fin_gen)
+# Get unique animal IDs
+animalid <- unique(fin_gen$ID)
+
+# Create id_file data frame
+id_file <- data.frame(ord = seq_along(animalid), ID = animalid)
+write.table(id_file, "dairyCalve/id_file.txt", sep = " ", quote = FALSE, row.names = FALSE)
+
+# Get unique SNP IDs
+snpid <- as.character(unique(fin_gen$SNPID))
+snp_file <- data.frame(ord = seq_along(snpid), SNP_NAME = snpid)
+write.table(snp_file, "dairyCalve/snp_file.txt", sep = " ", quote = FALSE, row.names = FALSE)
+
+# Create gen_file data frame
+gen_file <- matrix(5, nrow = nrow(id_file), ncol = length(snp_file$SNP_NAME))
+
+for ( i in animalid) {
+  animal_data <- fin_gen[fin_gen$ID == i,]
+  gen_values <- animal_data$gen[match(snp_file$SNP_NAME, animal_data$SNPID)]
+  gen_values[is.na(gen_values)] <- 5
+  cg <- t(gen_values)
+}
+
+
+# Function to fill in gen values for each animal ID
+fill_gen <- function(animal_id) {
+  animal_data <- fin_gen[fin_gen$ID == animal_id, ]
+  gen_values <- animal_data$gen[match(snp_file$SNP_NAME, animal_data$SNPID)]
+  gen_values[is.na(gen_values)] <- 5
+  return(gen_values)
+}
+
+# Apply the function to each row (animal ID) of id_file
+gen_file <- t(apply(id_file, 1, function(row) fill_gen(row["ID"])))
+
+# Convert to data frame
+gen_file <- as.data.frame(gen_file)
+
+# Combine ID and genotype data
+colnames(gen_file) <- snp_file$SNP_NAME
+gen_file <- cbind(id_file, gen_file)
+gen_file[,1] <- NULL
+write.table(gen_file, "../../../program/geno_file.txt", sep = " ", quote = FALSE, row.names = FALSE)
+write.table(gen_file, "dairyCalve/geno_file.txt", sep = " ", quote = FALSE, row.names = FALSE)
+
+tmp_chr <- data.frame(ord = numeric(), SNP_NAME = character(), chr = numeric(), pos = numeric())
+chr <- sort(unique(snp$chr))
+chr
+for(i in chr) {
+  ch <- snp[snp$chr == i,]
+  ch <- ch[order(ch$pos),]
+  tmp_chr <- rbind(tmp_chr, ch)
+}
+indices <- tmp_chr$ord
+ggg <- gen_file[, indices]
+
+
+
+
+map <- read.table("../dairyCalve/map", header = TRUE)
+snp <- read.table("../dairyCalve/snp_file.txt", header = TRUE)
+snp$chr <- map$chr[match(snp$SNP_NAME, map$SNP_NAME)]
+snp$pos <- map$pos[match(snp$SNP_NAME, map$SNP_NAME)]
+
+gen <- read.table("../dairyCalve/geno_file.txt", header=FALSE, row.names = 1, sep = " ")
+dim(gen)
+map <- map[!is.na(map$chr),]
+map <- fin_map
+
+# Keep only autosomes 
+map <- map[map$chr <= 29,]
+map$ord <- 1:nrow(map)
+
+tmp <- data.frame(
+  ord = seq_len(ncol(gen)),
+  snpID = snp[,2],
+  AA = colSums(gen == 0),
+  AB = colSums(gen == 1),
+  BB = colSums(gen == 2),
+  missing = colSums(gen == 5),
+  freq = ((2 * colSums(gen == 2)) + colSums(gen == 1)) / (2 * (colSums(gen == 0) + colSums(gen == 1) + colSums(gen == 2))),
+  Total = colSums(gen == 0) + colSums(gen == 1) + colSums(gen == 2) + colSums(gen == 5),
+  PercentMissing = colSums(gen == 5) / (colSums(gen == 0) + colSums(gen == 1) + colSums(gen == 2) + colSums(gen == 5))
+)
+
+tmp1 <- subset(tmp, freq >=0.05 & freq <1)
+tmp3 <- subset(tmp1, PercentMissing == 0)
+tmp3$ord <- map$ord[match(tmp3$snpID, map$SNP_NAME)]
+
+
+
+# Get the column indices in gen corresponding to the 'ord' values in tmp3
+indices <- tmp3$ord
+
+# Reorder columns in geno using the column indices
+geno <- gen[, indices]
+
+snp$ord <- tmp3$ord[match(snp$SNP_NAME, tmp3$snpID)]
+snp <- snp[!is.na(snp$ord),]
+snp$ord <- 1:nrow(snp)
+
+
+# Calculate missing values for each row
+missing_values <- rowSums(geno == 5)
+
+# Create tmp4 data frame with calculated values
+tmp4 <- data.frame(
+  ID = rownames(geno),
+  missing = missing_values,
+  Total = ncol(geno),
+  PercentMissing = missing_values / ncol(geno),
+  ord = seq_len(nrow(geno))
+)
+
+tmp2 <- tmp4[tmp4$PercentMissing <= 0.1,]
+
+indices <- tmp2$ord
+
+# Reorder rows in geno using the column indices
+gen <- geno[indices, ]
+
+
+
+library(dplyr)
+
+# Get unique and sorted chromosomes
+ch <- unique(sort(map$chr))
+
+# Initialize the result data frame
+fin_map <- data.frame(ord = integer(), SNP_NAME = character(), chr = integer(), pos = integer())
+
+# Iterate over chromosomes
+for (i in ch) {
+  # Subset SNPs for the current chromosome
+  a <- map[map$chr == i, ]
+  
+  # Sort SNPs by position
+  b <- a[order(a$pos), ]
+  
+  # Append to the result data frame
+  fin_map <- bind_rows(fin_map, b)
+}
+
+# Extract unique SNP IDs and count unique alleles for each SNP
+nn <- geno %>%
+  group_by(SNPID) %>%
+  summarize(UniqueAlleles = n_distinct(ALLELE1_F[ALLELE1_F != "-"]))
+
+M <- as.matrix(gen)
+M[M == 5] <- NA  # Convert 5 to NA to exclude it from calculations
+b <- colSums(M, na.rm = TRUE) / (2 * colSums(!is.na(M)))
+P <- data.frame(t(b))
+
+
+
+
+
+tmp <- data.frame(
+  freq = ((2 * colSums(geno == 2)) + colSums(geno == 1)) / (2 * (colSums(geno == 0) + colSums(geno == 1) + colSums(geno == 2))))
+
+plot(sib$grm, sib$opp_ms, legend = c("fullSib", "halfSib"), col=c("red", "blue"))
+
+n=dim(G)[1]
+dat1 = matrix(rep(rownames(G),n), nrow = n)
+dat2 = t(dat1)
+id1 = dat1[upper.tri(dat1, diag = TRUE)]
+id2 = dat2[upper.tri(dat2, diag = TRUE)]
+grm = data.frame(id1 = id1, id2 = id2, val = G[upper.tri(G, diag=TRUE)])
+
+
+id1 = dat1[lower.tri(dat1, diag = FALSE)]
+id2 = dat2[lower.tri(dat2, diag = FALSE)]
+grm2 = data.frame(id1 = id1, id2 = id2, val = G[lower.tri(G, diag=FALSE)])
+
+
+
+P <- as.matrix(P)
+PP <- 2*freq$freq
+P[1:10, 1:10]
+Z <- M-PP
+Zp <- t(Z)
+b <- data.frame(matrix("", nrow=0, ncol=0))
+for(j in 1:ncol(P)) {
+  b[j,1] <- P[1,j]*(1-P[1,j])
+  print(j)
+}
+dim(b)
+b <- as.matrix(b)
+c <- colSums(b)
+D <- 2*c
+D
+Gmatrix <- (Z%*%Zp)/D
+Gmatrix[1:10,1:10]
+dim(Gmatrix)
+
+
+
+
+
+
+M <- t(as.matrix(gen))
+M[M==5]=1
+p2=rowMeans(M)
+MC=M-p2
+G=crossprod(MC)/sum(p2*(1-p2/2))
+
+
+nc <- ncol(M)
+nr <- nrow(M)
+P <- data.frame(matrix("", ncol = nc, nrow=nr))
+p=1
+while(p <=nc) {
+  a <- sum(M[,p])/(2*nr)
+  P[,p] <- a
+  p=p+1
+  print(p)
+}
+P <- as.matrix(P)
+PP <- 2*P
+P[1:10, 1:10]
+Z <- M-PP
+Zp <- t(Z)
+b <- data.frame(matrix("", nrow=0, ncol=0))
+for(j in 1:ncol(P)) {
+  b[j,1] <- P[1,j]*(1-P[1,j])
+  print(j)
+}
+dim(b)
+b <- as.matrix(b)
+c <- colSums(b)
+D <- 2*c
+D
+Gmatrix <- (Z%*%Zp)/D
+Gmatrix[1:10,1:10]
+
+
+
 write.table(gen_file, "dairyCalve/geno_file.txt", sep = " ", quote = FALSE, row.names = FALSE)
 
