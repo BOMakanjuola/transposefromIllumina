@@ -1,0 +1,120 @@
+gen_f = pd.DataFrame(index=id_f['ID'], columns=snp_f['SNP_NAME'])
+
+k=0
+for i in animalid:
+  # Subset the DataFrame for the current animal ID
+  gg = fin_gen[fin_gen['ID'] == i]
+# Match SNP names in 'snp_file' with SNP IDs in subsetted data and extract corresponding genetic data
+ggv = gg.set_index('SNPID').loc[snpid, 'gen'].tolist()
+# Set missing values in the genetic data to 5
+ggv = [5 if pd.isnull(x) else x for x in ggv]
+# Append genetic data to 'gen_file'
+gen_f.loc[i] = ggv
+
+print("finished processing animal: ", k)
+k += 1
+
+geno <- read.table("dat")
+geno2 <- geno[geno$GCSCORE >= 0.15,]
+
+ss <- unique(geno2$SNPID)
+tmp_dat <- data.frame(matrix("", nrow=0, ncol=ncol(geno2)))
+colnames(tmp_dat) <- names(geno2)
+
+for (i in ss) {
+  tmp <- subset(geno2, SNPID == i)
+  alleles <- c(tmp$ALLELE1_F, tmp$ALLELE2_F)
+  n_alleles <- alleles[alleles != "-"]
+  if (length(n_alleles) == 0) {
+    next
+  }
+  allele_table <- table(n_alleles)
+  allele_freqs <- allele_table / sum(allele_table)
+  ref_allele <- names(allele_freqs)[which.max(allele_freqs)]
+  tmp$ref <- ref_allele
+  tmp_dat <- rbind(tmp_dat, tmp)
+}
+
+
+for(i in 1:ncol(gen_file)) {
+  a <- cor(gen_file[,i], gen_file2[,i])
+  print(a)
+}
+
+
+
+
+
+fin_gen[,16]
+library(data.table)
+
+new2 <- data.frame()
+ss <- unique(geno2$SNPID)
+n=0
+for(i in ss) {
+  tmp_dat <- subset(geno2, SNPID == i)
+  alleles <- c(tmp_dat$ALLELE1_F, tmp_dat$ALLELE2_F)
+  alleles <- alleles[alleles != "-"]
+  if( length(alleles) == 0) {
+    next
+  }
+  allele_table <- table(alleles)
+  allele_freqs <- allele_table / sum(allele_table)
+  ref_allele <- names(allele_freqs)[which.max(allele_freqs)]
+  tmp_dat$ref <- ref_allele
+  new2 <- rbind(new2, tmp_dat)
+  n=n+1
+  print(n)
+}
+
+
+
+
+fin_gen2 <- new2
+
+animalid2 <- unique(fin_gen2$ID)
+
+# Create id_file data frame
+id_file2 <- data.frame(ord = seq_along(animalid2), ID = animalid)
+write.table(id_file, "dairyCalve/id_file.txt", sep = " ", quote = FALSE, row.names = FALSE)
+
+# Get unique SNP IDs
+snpid2 <- as.character(unique(fin_gen2$SNPID))
+snp_file2 <- data.frame(ord = seq_along(snpid2), SNP_NAME = snpid)
+write.table(snp_file, "dairyCalve/snp_file.txt", sep = " ", quote = FALSE, row.names = FALSE)
+
+# Create gen_file data frame
+gen_file2 <- data.frame()
+
+n=0
+for(i in animalid2) {
+  animal_data <- fin_gen2[fin_gen2$ID == i, ]
+  snp_file2$gen_values <- animal_data$gen[match(snp_file$SNP_NAME, animal_data$SNPID)]
+  snp_file2[is.na(snp_file2$gen_values),] <- 5
+  gg <- snp_file2$gen_values
+  gen_file2 <- rbind(gen_file2, gg)
+  print(n)
+  n=n+1
+}
+
+# Function to fill in gen values for each animal ID
+fill_gen <- function(animal_id) {
+  animal_data <- fin_gen[fin_gen$ID == animal_id, ]
+  gen_values <- animal_data$gen[match(snp_file$SNP_NAME, animal_data$SNPID)]
+  gen_values[is.na(gen_values)] <- 5
+  return(gen_values)
+}
+
+# Apply the function to each row (animal ID) of id_file
+gen_file <- t(apply(id_file, 1, function(row) fill_gen(row["ID"])))
+
+# Convert to data frame
+gen_file <- as.data.frame(gen_file)
+
+# Combine ID and genotype data
+colnames(gen_file2) <- snp_file2$SNP_NAME
+gen_file2 <- cbind(id_file2, gen_file2)
+gen_file2[,1] <- NULL
+
+write.table(gen_file, "dairyCalve/geno_file.txt", sep = " ", quote = FALSE, row.names = FALSE)
+
